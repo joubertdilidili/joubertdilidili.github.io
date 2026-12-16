@@ -123,6 +123,9 @@ pre{margin:auto 0 0;background:#fff;border:1px solid var(--line);border-radius:4
 .code-tabs button:hover{color:var(--ink)}
 .code-tabs button[aria-selected="true"]{color:var(--accent);border-bottom-color:var(--accent)}
 .code-panel{display:flex;flex-direction:column;gap:10px}
+.text-table th,.text-table td{text-align:left !important;vertical-align:top}
+.text-table td:first-child{white-space:nowrap;font-weight:600}
+.code-block{display:flex;flex-direction:column;gap:12px;background:var(--soft);border-radius:6px;padding:18px;min-width:0}
 .code-panel pre{margin:0;max-height:420px}
 .findings{display:grid;grid-template-columns:1fr 1fr;gap:32px}
 .drivers,.results{min-width:0;display:flex;flex-direction:column;gap:12px}
@@ -132,6 +135,9 @@ pre{margin:auto 0 0;background:#fff;border:1px solid var(--line);border-radius:4
 .driver-list dd{margin:0;color:var(--muted);font-size:14px}
 .small{font-size:14px;color:var(--muted)}
 .upcoming{border-style:dashed;border-color:#C9D1D9}
+.kuha-stats.flora-stats{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media (max-width:760px){.kuha-stats.flora-stats{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.viewer-bar .slide-title{font-weight:600;min-width:0}
 .slots{list-style:none;padding:0 !important;color:var(--muted)}
 .slots li{padding-left:22px;position:relative}
 .slots li::before{content:"";position:absolute;left:0;top:.45em;width:12px;height:12px;border:1.5px dashed #B9C3CE;border-radius:3px}
@@ -306,7 +312,6 @@ footer .inner{padding-block:24px;font-size:13px;color:var(--muted)}
 <style>body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
 </head>
 <body>
-
 
 <nav class="nav" aria-label="Main">
   <div class="inner">
@@ -555,6 +560,284 @@ auc(roc(as.numeric(as.character(test_data$Churned)), rf_prob))</code></pre>
         </dl>
       </article>
 
+      <article class="proj feature" data-tags="analytics" id="traffic">
+        <div class="meta"><span class="tag">Analytics</span><span>BTMA 431 Final Project · Five-person team with Vlad Shulyatikov, Maher Edriss, Chantel Vuong and Zach Tweedy · Fall 2026</span></div>
+        <h3>Calgary Traffic Crashes: Weather, Photo Radar and Hotspots</h3>
+        <p>Fatal crashes in Calgary rose from 29 in 2024 to 38 in 2025, a decade high. Our team used R to ask what drives crashes and where the City should act first, with answers aimed at City traffic planners, Vision Zero and Calgary drivers.</p>
+        <p class="dataset"><strong>Our questions.</strong> (1) Do snow and extreme cold increase crashes? Is it worse at rush hour or on Deerfoot Trail, and when should the City send alerts or add crews? (2) After Alberta removed photo radar from provincial highways on April 1, 2025, did crashes on those roads change compared with city roads, and was the change bigger at night or on weekends? (3) Which roads and intersections have more crashes than their traffic explains?</p>
+        <p class="dataset"><strong>Data.</strong> Scraped in R from public APIs: the City of Calgary Open Data Traffic Incidents and 2024 Traffic Volumes datasets, nine years of Environment Canada daily weather from the Calgary airport station (2017–2025), and the live Environment Canada city forecast.</p>
+
+        <dl class="kuha-stats flora-stats">
+          <div><dt>+54%</dt><dd>more crashes on snow days</dd></div>
+          <div><dt>2×</dt><dd>crashes on Deerfoot Trail when it snows</dd></div>
+          <div><dt>−2.9%</dt><dd>highway change after photo radar ended (not significant)</dd></div>
+          <div><dt>+105</dt><dd>crashes above expected at Deerfoot &amp; 16 Ave NE</dd></div>
+        </dl>
+
+        <div class="viewer" id="trafficViewer" aria-roledescription="carousel" aria-label="Calgary traffic crashes presentation slides">
+          <div class="stage">
+            <img data-v="img" src="traffic/s-01.jpg" alt="Slide 1 of 17">
+            <button type="button" class="nav-btn prev" data-v="prev" aria-label="Previous slide">&#8249;</button>
+            <button type="button" class="nav-btn next" data-v="next" aria-label="Next slide">&#8250;</button>
+          </div>
+          <div class="viewer-bar">
+            <span class="slide-title" data-v="title">Calgary Traffic Crashes</span>
+            <span class="count" data-v="count">1 / 17</span>
+          </div>
+          <div class="thumbs" data-v="thumbs"></div>
+        </div>
+
+        <h4 class="sub">How we used R</h4>
+        <div class="code-block">
+          <div class="code-tabs" role="tablist" aria-label="R code by step">
+            <button type="button" role="tab" id="tab-tr-scrape" aria-controls="code-tr-scrape" aria-selected="true">1. Scrape the data</button>
+            <button type="button" role="tab" id="tab-tr-clean" aria-controls="code-tr-clean" aria-selected="false" tabindex="-1">2. Clean</button>
+            <button type="button" role="tab" id="tab-tr-q1" aria-controls="code-tr-q1" aria-selected="false" tabindex="-1">3. Weather (Q1)</button>
+            <button type="button" role="tab" id="tab-tr-q2" aria-controls="code-tr-q2" aria-selected="false" tabindex="-1">4. Photo radar (Q2)</button>
+            <button type="button" role="tab" id="tab-tr-q3" aria-controls="code-tr-q3" aria-selected="false" tabindex="-1">5. Hotspots (Q3)</button>
+          </div>
+          <div class="code-panel" role="tabpanel" id="code-tr-scrape" aria-labelledby="tab-tr-scrape">
+            <p class="small">Wrote a helper that builds a query URL for the City's Open Data (Socrata) API, then paged through the incident records 50,000 rows at a time. Weather came from Environment Canada's bulk download, one CSV per year.</p>
+<pre><code><span class="cm"># Build the API URL from query parameters and return the raw JSON</span>
+socrata_get &lt;- function(base_url, params) {
+  query &lt;- paste0(names(params), "=",
+    vapply(params, function(v) utils::URLencode(as.character(v), reserved = TRUE), ""),
+    collapse = "&amp;")
+  paste(readLines(paste0(base_url, "?", query), warn = FALSE, encoding = "UTF-8"),
+        collapse = "\n")
+}
+
+<span class="cm"># Page through every traffic incident, 50,000 rows per request</span>
+crash_pages &lt;- list(); offset &lt;- 0
+repeat {
+  page &lt;- socrata_get("https://data.calgary.ca/resource/35ra-9556.json",
+                      c(crash_params, list(`$offset` = offset))) %&gt;% fromJSON()
+  if (length(page) == 0) break
+  crash_pages[[length(crash_pages) + 1]] &lt;- page
+  if (nrow(page) &lt; 50000) break
+  offset &lt;- offset + 50000
+  Sys.sleep(1)   <span class="cm"># pause between requests</span>
+}
+incidents_raw &lt;- bind_rows(crash_pages)
+
+<span class="cm"># Environment Canada daily weather, Calgary airport, one download per year</span>
+for (i in start_year:end_year) {
+  weather_url &lt;- paste0("https://climate.weather.gc.ca/climate_data/bulk_data_e.html",
+    "?format=csv&amp;stationID=50430&amp;Year=", i, "&amp;Month=1&amp;Day=1&amp;timeframe=2")
+  weather_list[[as.character(i)]] &lt;- read.csv(weather_url)
+}</code></pre>
+          </div>
+          <div class="code-panel" role="tabpanel" id="code-tr-clean" aria-labelledby="tab-tr-clean" hidden>
+            <p class="small">Converted UTC timestamps to Calgary time, kept only crash-type incidents (the feed also logs stalls, signal problems and road work), and labelled each crash by road type and rush hour.</p>
+<pre><code>incidents &lt;- incidents_raw %&gt;%
+  mutate(start_local = with_tz(ymd_hms(start_dt_utc, truncated = 3, tz = "UTC"),
+                               tz = "America/Edmonton"),
+         date = as.Date(start_local, tz = "America/Edmonton"),
+         hour = hour(start_local))
+
+crashes_all &lt;- incidents %&gt;%
+  mutate(desc_lower = tolower(description)) %&gt;%
+  filter(str_detect(desc_lower, "incident|collision"),
+         !str_detect(desc_lower, "stall|signal|work in progress|debris|hazard|closure")) %&gt;%
+  filter(!duplicated(id))
+
+q1_incidents &lt;- crashes_all %&gt;%
+  mutate(road_type = case_when(
+           grepl("Deerfoot", incident_info, ignore.case = TRUE)  ~ "Deerfoot",
+           grepl(major_roads, incident_info, ignore.case = TRUE) ~ "Other major",
+           TRUE ~ "Local/other"),
+         rush_hour = !is_weekend &amp; hour %in% c(7, 8, 15, 16, 17))</code></pre>
+          </div>
+          <div class="code-panel" role="tabpanel" id="code-tr-q1" aria-labelledby="tab-tr-q1" hidden>
+            <p class="small">Joined daily crash counts to the weather, tested the differences, and modelled crashes controlling for weekday and year. The fitted model then scores the live forecast to recommend an alert or extra crews.</p>
+<pre><code><span class="cm"># Does snow or extreme cold raise daily crashes?</span>
+t.test(crashes ~ snow_day, data = daily)
+model_q1 &lt;- lm(crashes ~ snow_cm + extreme_cold + min_temp + weekday + year, data = daily)
+model_q1_pois &lt;- glm(crashes ~ snow_cm + extreme_cold + min_temp + weekday + year,
+                     data = daily, family = quasipoisson)
+exp(coef(model_q1_pois))   <span class="cm"># 1.049 = +4.9% crashes per cm of snow</span>
+
+<span class="cm"># Q1a: snow effect at rush hour and on Deerfoot, crashes per hour as exposure</span>
+model_q1a &lt;- glm(crashes ~ snow_day * rush_hour + snow_day * road_type +
+                   extreme_cold + is_weekend + year + offset(log(hours)),
+                 data = periods, family = quasipoisson)
+
+<span class="cm"># Q1b: score the Environment Canada forecast and pick an action</span>
+pred &lt;- predict(model_q1, newdata = forecast_days, interval = "prediction")
+action &lt;- case_when(pred[, "fit"] &gt;= crew_level  ~ "ADD CREWS + public alert",
+                    pred[, "fit"] &gt;= alert_level ~ "Public alert",
+                    TRUE ~ "Normal operations")</code></pre>
+          </div>
+          <div class="code-panel" role="tabpanel" id="code-tr-q2" aria-labelledby="tab-tr-q2" hidden>
+            <p class="small">A difference-in-differences design: highways that lost photo radar (Deerfoot, Stoney) against city roads, one year before and one year after, using negative binomial regression on daily counts.</p>
+<pre><code>model_q2 &lt;- glm.nb(incidents ~ highway * post + weekday + month, data = daily_counts)
+tidy(model_q2, exponentiate = TRUE, conf.int = TRUE)
+<span class="cm"># highway:post IRR = 0.971 (-2.9%), 95% CI -14.5% to +10.1%, p = 0.64</span>
+
+<span class="cm"># Q2a: was the change bigger at night or on weekends?</span>
+model_q2_night   &lt;- glm.nb(incidents ~ highway * post * night + weekday + month,
+                           data = daily_counts_night)
+model_q2_weekend &lt;- glm.nb(incidents ~ highway * post * weekend + month,
+                           data = daily_counts)</code></pre>
+          </div>
+          <div class="code-panel" role="tabpanel" id="code-tr-q3" aria-labelledby="tab-tr-q3" hidden>
+            <p class="small">Busy roads always have more crashes, so we predicted each location's crashes from its traffic volume and ranked locations by crashes above that. Intersections were found by detecting where two counted roads meet within 25 m, then crashes were matched to the nearest one.</p>
+<pre><code><span class="cm"># Expected crashes from traffic volume (log volume = elasticity)</span>
+model_q3_intersections &lt;- glm(crashes ~ log(major_volume) + log(minor_volume) + provincial,
+                              family = quasipoisson, data = intersections)
+model_q3_segments &lt;- glm(crashes ~ log(volume) + provincial + offset(log(length_km)),
+                         family = quasipoisson, data = segments)
+
+intersections$expected &lt;- predict.glm(model_q3_intersections, type = "response")
+intersections$excess   &lt;- intersections$crashes - intersections$expected
+
+<span class="cm"># Interactive map coloured by actual / expected crashes</span>
+risk_map &lt;- leaflet() %&gt;% addTiles() %&gt;%
+  addCircleMarkers(data = intersections, lng = ~longitude, lat = ~latitude,
+                   fillColor = ~map_colour(ratio, expected),
+                   popup = ~paste0(name, "&lt;br&gt;Crashes: ", crashes))
+saveWidget(risk_map, "output/q3_risk_map.html", selfcontained = TRUE)</code></pre>
+          </div>
+        </div>
+
+        <div class="findings">
+          <div class="drivers">
+            <h4 class="sub">What we found</h4>
+            <dl class="driver-list">
+              <div><dt>Snow and cold (Q1)</dt><dd>Snow days had 54% more crashes and extreme-cold days 76% more. Controlling for weekday, year and temperature: +4.9% per cm of snow and +40% at −20°C or colder (both p &lt; 0.001)</dd></div>
+              <div><dt>Where and when (Q1a)</dt><dd>Snow nearly doubles crashes on Deerfoot Trail; crashes peak 8–10 AM and 4–6 PM</dd></div>
+              <div><dt>Photo radar (Q2, Q2a)</dt><dd>Highway crashes changed −2.9% relative to city roads, not significant (p = 0.64), and no different at night (p = 0.55) or on weekends (p = 0.43)</dd></div>
+              <div><dt>Hotspots (Q3)</dt><dd>Deerfoot Trail &amp; 16 Avenue NE had 105 more crashes than its traffic predicts, the most in the city</dd></div>
+            </dl>
+          </div>
+          <div class="results">
+            <h4 class="sub">What the City should do</h4>
+            <div class="table-wrap">
+              <table class="text-table">
+                <thead><tr><th>Area</th><th>Recommendation</th></tr></thead>
+                <tbody>
+                  <tr class="best"><td>Weather</td><td>Send a public alert at a −20°C forecast and add crews at −24°C, or sooner with snow, staged before rush hour</td></tr>
+                  <tr><td>Photo radar</td><td>Keep monitoring; one year of data can't rule out a small effect</td></tr>
+                  <tr><td>Hotspots</td><td>Start safety reviews at the locations furthest above expected</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="small"><strong>Limitations.</strong> City-logged incidents don't include every police report or injury severity; one airport station stands in for the whole city; other 2025 changes such as population growth may explain part of the photo radar result; and only major roads had 2024 traffic counts, so the intersection model is weak (p = 0.18).</p>
+          </div>
+        </div>
+
+        <dl class="spec">
+          <dt>Tools</dt><dd>R: tidyverse, jsonlite, lubridate, MASS, broom, leaflet, corrplot; Socrata and Environment Canada APIs</dd>
+          <dt>Methods</dt><dd>API scraping, t-tests, correlation, linear and quasi-Poisson regression, negative binomial difference-in-differences, exposure-adjusted hotspot ranking, interactive mapping</dd>
+          <dt>Advice</dt><dd>Focus on Deerfoot Trail: forecast-based alerts and crews in snow and cold, and safety reviews at the top-ranked locations</dd>
+        </dl>
+      </article>
+
+      <article class="proj feature" data-tags="optimization" id="flora">
+        <div class="meta"><span class="tag">Optimization</span><span>OPMA 415 Prescriptive Models in Business Analytics · Partner project with Maher Edriss · Nov 2026</span></div>
+        <h3>Choosing a Growth Strategy Under Uncertainty</h3>
+        <p>A family-owned online flower business was deciding whether to spend $200K on a production facility in Miami, and how to win customers there. It could buy Premium search keywords, which bring in many new orders at $30 each, or Discounted keywords, which bring in fewer orders at $5 each. The catch is that a share of every year's customers come back and order directly the next year, so the choice changes the business for years.</p>
+        <p class="dataset"><strong>The assignment.</strong> A group case report based on the Darden case <em>FLORA (A)</em>. We had to (1) recommend one policy for the full 10 years, or advise against entering Miami, (2) design a better policy that doesn't commit for all 10 years, using something FLORA can observe at the end of year 2, and (3) explain the limits of the analysis. The Excel simulation model was part of the submission.</p>
+
+        <dl class="kuha-stats flora-stats">
+          <div><dt>5,000</dt><dd>simulated Miami markets per policy</dd></div>
+          <div><dt>$218K</dt><dd>expected 10-year NPV of our adaptive policy</dd></div>
+          <div><dt>+22%</dt><dd>over the best fixed policy</dd></div>
+          <div><dt>44%</dt><dd>repeat-order threshold that triggers the switch</dd></div>
+        </dl>
+
+        <div class="viewer" id="floraViewer" aria-roledescription="carousel" aria-label="FLORA presentation slides">
+          <div class="stage">
+            <img data-v="img" src="flora/s-01.jpg" alt="Slide 1 of 10">
+            <button type="button" class="nav-btn prev" data-v="prev" aria-label="Previous slide">&#8249;</button>
+            <button type="button" class="nav-btn next" data-v="next" aria-label="Next slide">&#8250;</button>
+          </div>
+          <div class="viewer-bar">
+            <span class="slide-title" data-v="title">FLORA Miami Facility</span>
+            <span class="count" data-v="count">1 / 10</span>
+          </div>
+          <div class="thumbs" data-v="thumbs"></div>
+        </div>
+
+        <h4 class="sub">How we built the model in Excel</h4>
+        <ol class="pipeline">
+          <li>
+            <div class="step-head"><span class="step-n">1</span><h5>10-year cash flow model</h5></div>
+            <p>Each year, new paid-search orders come in, and a set share of last year's orders return as free direct orders. Revenue minus product, processing, keyword and fixed costs gives free cash flow, discounted at 10%.</p>
+            <pre><code>Direct orders (yr 2)  =C12*$B$4
+Keyword cost          =C10*IF($G$2=1,$F$6,$G$6)
+NPV                   =B19+NPV(K1,C19:L19)</code></pre>
+          </li>
+          <li>
+            <div class="step-head"><span class="step-n">2</span><h5>Add uncertainty</h5></div>
+            <p>Order size and both order rates are drawn from triangular distributions, and the direct-order share from a normal distribution (40% ± 5%), all with RAND().</p>
+            <pre><code><span class="cm">Triangular draw (min B, most likely C, max D)</span>
+=IF(E4&lt;=(C4-B4)/(D4-B4),
+    B4+SQRT(E4*(D4-B4)*(C4-B4)),
+    D4-SQRT((1-E4)*(D4-B4)*(D4-C4)))
+<span class="cm">Direct-order share</span>
+=NORM.INV(RAND(),0.40,0.05)</code></pre>
+          </li>
+          <li>
+            <div class="step-head"><span class="step-n">3</span><h5>Simulate four strategy paths</h5></div>
+            <p>Built a sheet for each path (Discounted or Premium in years 1–2, then Discounted or Premium in years 3–10) and reran all four 5,000 times with an Excel Data Table, recording NPV and the direct-order share each time.</p>
+            <pre><code><span class="cm">Order rate switches after year 2</span>
+=IF($G$3=1,$F$7,$G$7)
+<span class="cm">Expected NPV and chance of a loss</span>
+=AVERAGE(B14:B5013)
+=COUNTIF(B14:B5013,"&lt;0")/COUNT(B14:B5013)</code></pre>
+          </li>
+          <li>
+            <div class="step-head"><span class="step-n">4</span><h5>Optimize the switching rule</h5></div>
+            <p>Tested every threshold from 0% to 100% in 0.1% steps: keep Premium after year 2 only if the observed direct-order share is at or above it. Picked the threshold with the highest expected NPV.</p>
+            <pre><code><span class="cm">Expected NPV at threshold H5</span>
+=(SUMIF($B$4:$B$5003,"&lt;"&amp;H5,$F$4:$F$5003)
+ +SUMIF($B$4:$B$5003,"&gt;="&amp;H5,$E$4:$E$5003))
+ /COUNT($B$4:$B$5003)
+<span class="cm">Best threshold</span>
+=INDEX($H$5:$H$1005,MATCH(MAX(J5:J1005),J5:J1005,0))</code></pre>
+          </li>
+          <li class="wide-step">
+            <div class="step-head"><span class="step-n">5</span><h5>Validate on fresh data</h5></div>
+            <p>Ran the chosen rules on a separate, independent set of 5,000 simulations, so the reported gain isn't just the threshold fitting the same random draws it was chosen on.</p>
+          </li>
+        </ol>
+
+        <div class="findings">
+          <div class="drivers">
+            <h4 class="sub">What we found</h4>
+            <dl class="driver-list">
+              <div><dt>Enter Miami</dt><dd>Under Discounted keywords, the facility is profitable in 96% of simulated markets</dd></div>
+              <div><dt>If committing for 10 years, choose Discounted</dt><dd>$179K expected NPV and a 4% chance of a loss, against $29K and 50% for Premium</dd></div>
+              <div><dt>Why Premium loses</dt><dd>Each Premium order costs $30 to win but earns about $23 in its first year, so it falls $375K behind in years 1–2 and never catches up</dd></div>
+              <div><dt>Better: decide at year 2</dt><dd>Run Premium for two years, then keep it only if the direct-order share is 44% or higher; otherwise switch to Discounted</dd></div>
+              <div><dt>Biggest risk</dt><dd>Everything depends on repeat-customer behaviour, so we recommended piloting both keyword strategies before launch</dd></div>
+            </dl>
+          </div>
+          <div class="results">
+            <h4 class="sub">Policy results</h4>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Policy</th><th>Expected NPV</th><th>Chance of loss</th></tr></thead>
+                <tbody>
+                  <tr class="best"><td>Adaptive, Premium first</td><td>$218.3K</td><td>16%</td></tr>
+                  <tr><td>Adaptive, Discounted first</td><td>$205.3K</td><td>4.5%</td></tr>
+                  <tr><td>Discounted, all 10 years</td><td>$178.5K</td><td>4%</td></tr>
+                  <tr><td>Premium, all 10 years</td><td>$29.4K</td><td>50%</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="small">From the independent 5,000-run validation sample. For a family that wants less risk, starting with Discounted still adds $26.7K and keeps the chance of a loss at 4.5%.</p>
+          </div>
+        </div>
+
+        <dl class="spec">
+          <dt>Tools</dt><dd>Excel: RAND, NORM.INV, Data Tables, SUMIF, INDEX/MATCH</dd>
+          <dt>Methods</dt><dd>Monte Carlo simulation, NPV analysis, decision-rule optimization, out-of-sample validation</dd>
+          <dt>Advice</dt><dd>Approve the Miami facility, run Premium for two years, then switch to Discounted unless direct orders reach 44%</dd>
+        </dl>
+      </article>
+
       <article class="proj feature kuha" data-tags="venture">
         <div class="meta"><span class="tag">Venture</span><span>Founder &amp; Owner · Sept 2025 – present</span></div>
         <div class="kuha-top">
@@ -591,17 +874,6 @@ auc(roc(as.numeric(as.character(test_data$Churned)), rf_prob))</code></pre>
         <dl class="spec"><dt>Skills</dt><dd>Pricing analysis, financial tracking, partnerships, operations, hiring and training</dd></dl>
       </article>
 
-      <article class="proj" data-tags="analytics">
-        <div class="meta"><span class="tag wip">In progress</span><span>Analytics · Fall 2026</span></div>
-        <h3>Calgary Traffic Collisions</h3>
-        <p>Five-person project using City of Calgary Open Data to find where and when crashes happen, and what that means for the city.</p>
-        <ul>
-          <li>Cleaning and analysing the public collision dataset in R</li>
-          <li><span class="todo">Add: key finding and a chart once complete</span></li>
-        </ul>
-        <dl class="spec"><dt>Tools</dt><dd>R, City of Calgary Open Data</dd></dl>
-      </article>
-
       <article class="proj" data-tags="strategy">
         <div class="meta"><span class="tag">Strategy</span><span>Fall 2026</span></div>
         <h3>Strategic Management Cases</h3>
@@ -613,24 +885,6 @@ auc(roc(as.numeric(as.character(test_data$Churned)), rf_prob))</code></pre>
         <dl class="spec"><dt>Skills</dt><dd>Competitive analysis, written recommendations</dd></dl>
       </article>
 
-      <article class="proj feature upcoming" data-tags="optimization">
-        <div class="meta"><span class="tag wip">Coming soon</span><span>OPMA 415 Prescriptive Models in Business Analytics · Fall 2026</span></div>
-        <div class="split">
-          <div class="split-text">
-            <h3>Optimization Project</h3>
-            <p>A modelling project with a final presentation. The slides, the model and the findings will go here once it's presented.</p>
-            <ul class="slots">
-              <li>Business problem</li>
-              <li>Model and approach</li>
-              <li>Results and recommendation</li>
-            </ul>
-          </div>
-          <div class="slide-slot" role="img" aria-label="Space reserved for presentation slides">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="1"/><path d="M12 16v4M8 20h8"/></svg>
-            <span>Presentation slides</span>
-          </div>
-        </div>
-      </article>
     </div>
   </div>
 </section>
@@ -672,7 +926,7 @@ auc(roc(as.numeric(as.character(test_data$Churned)), rf_prob))</code></pre>
   <div class="inner">
     <div class="sec-head"><h2>Toolkit</h2></div>
     <div class="skills">
-      <div><h3>Analysis</h3><ul><li>Excel &amp; Solver</li><li>Power BI &amp; DAX</li><li>R (randomForest, glmnet, pROC)</li><li>Logistic regression, random forest, LASSO, KNN</li><li>Optimization modelling</li></ul></div>
+      <div><h3>Analysis</h3><ul><li>Excel &amp; Solver</li><li>Power BI &amp; DAX</li><li>R (randomForest, glmnet, pROC, tidyverse, leaflet)</li><li>API data collection in R</li><li>Logistic regression, random forest, LASSO, KNN</li><li>Monte Carlo simulation &amp; optimization modelling</li></ul></div>
       <div><h3>Data &amp; systems</h3><ul><li>Dimensional data modelling</li><li>SQL Server</li><li>Oracle (supply ordering)</li><li>Squarespace</li></ul></div>
       <div><h3>Business</h3><ul><li>Operations &amp; supply chain</li><li>Strategy cases</li><li>Hiring &amp; training</li></ul></div>
     </div>
@@ -1028,19 +1282,24 @@ btns.forEach(b=>b.addEventListener('click',()=>{
 }));
 
 const titles=["Patient Churn in Healthcare","The Cost and Consequences of Patient Churn","EDA Overview","Churn Trends by Inactivity","Impact of Overall Satisfaction","Effect of Out-of-Pocket Cost","Impact of Distance on Churn","Churn Trends by Tenure","Key Insights from EDA","Data Preparation and Model Setup","Evaluation Methods","Comparing Models and Results","Challenges and Limitations","Recommendations","Conclusion"];
-const src=i=>`slides/s-${String(i+1).padStart(2,'0')}.jpg`;
-const img=document.getElementById('slideImg'),tEl=document.getElementById('slideTitle'),cEl=document.getElementById('slideCount'),strip=document.getElementById('thumbs');
-let cur=0;
-titles.forEach((t,i)=>{const b=document.createElement('button');b.type='button';b.setAttribute('aria-label',`Slide ${i+1}: ${t}`);
-  b.innerHTML=`<img src="${src(i)}" alt="" loading="lazy">`;b.addEventListener('click',()=>show(i));strip.appendChild(b)});
-function show(i){cur=(i+titles.length)%titles.length;img.src=src(cur);img.alt=`Slide ${cur+1} of ${titles.length}: ${titles[cur]}`;
-  tEl.textContent=titles[cur];cEl.textContent=`${cur+1} / ${titles.length}`;
-  [...strip.children].forEach((b,j)=>b.setAttribute('aria-current',j===cur));
-  const tb=strip.children[cur];strip.scrollTo({left:tb.offsetLeft-strip.clientWidth/2+tb.clientWidth/2,behavior:'smooth'})}
-document.getElementById('prevBtn').onclick=()=>show(cur-1);
-document.getElementById('nextBtn').onclick=()=>show(cur+1);
-document.querySelector('.viewer').addEventListener('keydown',e=>{if(e.key==='ArrowLeft')show(cur-1);if(e.key==='ArrowRight')show(cur+1)});
-show(0);
+function makeViewer(root,titles,src,ids){
+  const q=k=>ids?document.getElementById(ids[k]):root.querySelector(`[data-v="${k}"]`);
+  const img=q('img'),tEl=q('title'),cEl=q('count'),strip=q('thumbs');let cur=0;
+  titles.forEach((t,i)=>{const b=document.createElement('button');b.type='button';b.setAttribute('aria-label',`Slide ${i+1}: ${t}`);
+    b.innerHTML=`<img src="${src(i)}" alt="" loading="lazy">`;b.addEventListener('click',()=>show(i));strip.appendChild(b)});
+  function show(i,scroll=true){cur=(i+titles.length)%titles.length;img.src=src(cur);img.alt=`Slide ${cur+1} of ${titles.length}: ${titles[cur]}`;
+    tEl.textContent=titles[cur];cEl.textContent=`${cur+1} / ${titles.length}`;
+    [...strip.children].forEach((b,j)=>b.setAttribute('aria-current',j===cur));
+    if(scroll){const tb=strip.children[cur];strip.scrollTo({left:tb.offsetLeft-strip.clientWidth/2+tb.clientWidth/2,behavior:'smooth'})}}
+  q('prev').onclick=()=>show(cur-1);q('next').onclick=()=>show(cur+1);
+  root.addEventListener('keydown',e=>{if(e.key==='ArrowLeft')show(cur-1);if(e.key==='ArrowRight')show(cur+1)});
+  show(0,false);
+}
+const pad=i=>String(i+1).padStart(2,'0');
+makeViewer(document.querySelector('#patient-churn .viewer'),titles,i=>`slides/s-${pad(i)}.jpg`,
+  {img:'slideImg',title:'slideTitle',count:'slideCount',thumbs:'thumbs',prev:'prevBtn',next:'nextBtn'});
+makeViewer(document.getElementById('floraViewer'),["FLORA Miami Facility","Executive Summary","How We Simulated the Market","Discounted vs Premium over 10 Years","Why Premium Can't Recover","Measure, Then Choose at Year 2","Finding the Best Switching Threshold","Adaptive vs Fixed Policies","Key Risks and Limitations","Recommendation and Next Steps"],i=>`flora/s-${pad(i)}.jpg`);
+makeViewer(document.getElementById('trafficViewer'),["Calgary Traffic Crashes","Fatal Crashes Hit a Decade High","What Drives Crashes?","Q1: Snow and Extreme Cold","Snow Days: 54% More Crashes","Snow Nearly Doubles Deerfoot Crashes","When to Alert and Add Crews","Q2: Photo Radar Removal","Highways vs City Roads","No Significant Highway Change","No Difference at Night or Weekends","Q3: Riskiest Locations","Deerfoot & 16 Ave NE: +105 Crashes","Hotspot Map","Conclusion: Focus on Deerfoot Trail","Limitations","References"],i=>`traffic/s-${pad(i)}.jpg`);
 
 const copyBtn=document.getElementById('copyEmail');
 copyBtn.addEventListener('click',()=>{
@@ -1050,12 +1309,14 @@ copyBtn.addEventListener('click',()=>{
   try{navigator.clipboard.writeText(t.textContent).then(done,select)}catch(e){select()}
 });
 
-const tabs=[...document.querySelectorAll('.code-tabs [role="tab"]')];
-function selectTab(t){tabs.forEach(x=>{const on=x===t;x.setAttribute('aria-selected',on);x.tabIndex=on?0:-1;
-  document.getElementById(x.getAttribute('aria-controls')).hidden=!on})}
-tabs.forEach((t,i)=>{t.addEventListener('click',()=>selectTab(t));
-  t.addEventListener('keydown',e=>{let j=null;if(e.key==='ArrowRight')j=(i+1)%tabs.length;if(e.key==='ArrowLeft')j=(i-1+tabs.length)%tabs.length;
-    if(j!==null){e.preventDefault();tabs[j].focus();selectTab(tabs[j])}})});
+document.querySelectorAll('.code-tabs').forEach(group=>{
+  const tabs=[...group.querySelectorAll('[role="tab"]')];
+  function selectTab(t){tabs.forEach(x=>{const on=x===t;x.setAttribute('aria-selected',on);x.tabIndex=on?0:-1;
+    document.getElementById(x.getAttribute('aria-controls')).hidden=!on})}
+  tabs.forEach((t,i)=>{t.addEventListener('click',()=>selectTab(t));
+    t.addEventListener('keydown',e=>{let j=null;if(e.key==='ArrowRight')j=(i+1)%tabs.length;if(e.key==='ArrowLeft')j=(i-1+tabs.length)%tabs.length;
+      if(j!==null){e.preventDefault();tabs[j].focus();selectTab(tabs[j])}})});
+});
 </script>
 
 </body>
